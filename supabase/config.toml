@@ -1,0 +1,2 @@
+[functions.push-event]
+verify_jwt = true
