@@ -42,8 +42,18 @@ function emptyPlan() { return { status:'', meal:'', time:'', note:'' } }
 const ownerKey = computed(() => session.value?.id || profile.value.name)
 function plansForDay(entry) { if(!entry)return {}; if(entry.byOwner)return entry.byOwner; return entry.ownerKey?{[entry.ownerKey]:entry}:{[profile.value.name]:entry} }
 function ownerName(key) { return householdMembers.value.find(x=>x.user_id===key)?.display_name || key }
+function peopleForDay(day) {
+  const members=householdMembers.value.length
+    ? householdMembers.value
+    : Object.keys(day.byOwner).map(id=>({user_id:id,display_name:ownerName(id)}))
+  if (!members.length) members.push({user_id:ownerKey.value,display_name:profile.value.name})
+  return members.map(member=>{
+    const plan=day.byOwner[member.user_id]
+    return {id:member.user_id,name:member.display_name||ownerName(member.user_id),status:plan?.status||'',label:plan?.status?statusNames[plan.status]:'Henüz plan yok'}
+  })
+}
 const currentDays = computed(() => daysTR.map((name,i) => { const date=new Date(weekStart.value); date.setDate(date.getDate()+i); const byOwner=plansForDay(weeks.value[weekKey.value]?.[i]); return {name,date,byOwner,plan:byOwner[ownerKey.value] || emptyPlan()} }))
-const plannedCount = computed(() => currentDays.value.filter(x=>x.plan.status).length)
+const plannedCount = computed(() => currentDays.value.filter(day=>Object.values(day.byOwner).some(plan=>plan.status)).length)
 const weekLabel = computed(() => { const a=currentDays.value[0].date,b=currentDays.value[6].date; const fmt=d=>`${d.getDate()} ${d.toLocaleDateString('tr-TR',{month:'long'})}`; return `${fmt(a)} – ${fmt(b)} ${b.getFullYear()}` })
 const dateLabel = computed(() => currentDays.value[selectedDay.value].date.toLocaleDateString('tr-TR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}))
 watch([weeks,notifications,history,profile],()=>{ localStorage.setItem('evplani-weeks',JSON.stringify(weeks.value)); localStorage.setItem('evplani-notifications',JSON.stringify(notifications.value)); localStorage.setItem('evplani-history',JSON.stringify(history.value)); localStorage.setItem('evplani-profile',JSON.stringify(profile.value)) },{deep:true})
@@ -175,7 +185,7 @@ watch(weekKey,()=>{if(session.value)void loadRemotePlans()})
     <template v-if="view==='home'">
       <div v-if="session&&!householdId" class="setup-warning">{{ authError || 'Hesabınız ortak haneye henüz bağlanmadı.' }}</div>
       <section class="week-card"><div class="calendar-icon">▦</div><div class="week-info"><strong>{{ weekLabel }}</strong><span>Bu hafta için planlarınız</span></div><span class="week-badge"><i></i>Aktif Hafta</span><button class="week-arrow prev" @click="shiftWeek(-1)" aria-label="Önceki hafta">‹</button><button class="week-arrow next" @click="shiftWeek(1)" aria-label="Sonraki hafta">›</button><div class="progress-caption">{{ plannedCount }} / 7 gün planlandı</div><div class="progress"><i :style="{width:`${plannedCount/7*100}%`}"></i></div></section>
-      <div class="day-list"><button v-for="(day,i) in currentDays" :key="i" class="day-row" :class="[day.plan.status||'unset', {today:dateKey(day.date)===dateKey(new Date())}]" @click="openDay(i)"><span class="day-symbol">{{ day.plan.status==='home'?'⌂':day.plan.status==='out'?'♨':day.plan.status==='unsure'?'?':'▦' }}</span><span class="day-text"><strong>{{ day.name }}</strong><small v-for="([id,p]) in Object.entries(day.byOwner)" :key="id">{{ ownerName(id) }}: {{ p.status?statusNames[p.status]:'Henüz belirlenmedi' }}{{ p.time?' · '+p.time:'' }}</small><small v-if="!Object.keys(day.byOwner).length">Henüz belirlenmedi</small></span><span class="day-tag" :class="day.plan.status||'unset'">{{ day.plan.status==='home'?'Evde':day.plan.status==='out'?'Dışarıda':day.plan.status==='unsure'?'Belli Değil':'Plan ekle' }}</span><span class="chevron">›</span></button></div>
+      <div class="day-list"><button v-for="(day,i) in currentDays" :key="i" class="day-row" :class="[day.plan.status||'unset', {today:dateKey(day.date)===dateKey(new Date())}]" @click="openDay(i)"><span class="day-symbol">{{ day.plan.status==='home'?'⌂':day.plan.status==='out'?'♨':day.plan.status==='unsure'?'?':'▦' }}</span><span class="day-text"><strong>{{ day.name }}</strong><span class="day-people"><span v-for="person in peopleForDay(day)" :key="person.id" class="day-person"><b>{{ person.name }}</b><i class="person-status" :class="person.status||'unset'">{{ person.label }}<template v-if="day.byOwner[person.id]?.time"> · {{ day.byOwner[person.id].time }}</template></i></span></span></span><span class="chevron">›</span></button></div>
       <button class="add-plan" @click="openDay(new Date().getDay()===0?6:new Date().getDay()-1)">＋ Günlük plan ekle</button>
     </template>
 
