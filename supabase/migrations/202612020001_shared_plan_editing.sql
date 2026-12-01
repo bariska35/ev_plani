@@ -1,10 +1,8 @@
 -- Both members of a household can create and update the shared daily plan.
--- Approval fields are removed so edits no longer require a second user action.
+-- Legacy approval fields are preserved for existing history, but are no longer used.
 drop trigger if exists daily_plan_update_guard on public.daily_plans;
 drop trigger if exists daily_plan_history on public.daily_plans;
 
-alter table public.daily_plans drop column if exists approval_status;
-alter table public.daily_plans drop column if exists approved_by;
 alter table public.daily_plans drop constraint if exists daily_plans_household_id_plan_date_key;
 create unique index if not exists daily_plans_household_date_owner_key
   on public.daily_plans(household_id, plan_date, created_by);

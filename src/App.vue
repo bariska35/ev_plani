@@ -24,6 +24,7 @@ const authPassword = ref('')
 const authName = ref('Barış')
 const authError = ref('')
 const authBusy = ref(false)
+const planSaving = ref(false)
 const householdId = ref(null)
 const realtimeChannel = ref(null)
 const installPrompt = ref(null)
@@ -48,21 +49,37 @@ const dateLabel = computed(() => currentDays.value[selectedDay.value].date.toLoc
 watch([weeks,notifications,history,profile],()=>{ localStorage.setItem('evplani-weeks',JSON.stringify(weeks.value)); localStorage.setItem('evplani-notifications',JSON.stringify(notifications.value)); localStorage.setItem('evplani-history',JSON.stringify(history.value)); localStorage.setItem('evplani-profile',JSON.stringify(profile.value)) },{deep:true})
 function openDay(i) { selectedDay.value=i; const p=currentDays.value[i].plan; form.value={...emptyPlan(),...p}; view.value='edit' }
 function notify(message) { notifications.value.unshift({message,when:new Date().toLocaleString('tr-TR')}); toast.value=message; setTimeout(()=>toast.value='',2800) }
-function savePlan() {
+async function savePlan() {
+  if (planSaving.value) return
   if (!form.value.status) { toast.value='Lütfen günlük durumunuzu seçin.'; setTimeout(()=>toast.value='',2500); return }
   const dayEntry=weeks.value[weekKey.value]?.[selectedDay.value]
   const prior=plansForDay(dayEntry)[ownerKey.value]
   const changed=prior && JSON.stringify([prior.status,prior.meal,prior.time,prior.note])!==JSON.stringify([form.value.status,form.value.meal,form.value.time,form.value.note])
   const saved={...form.value,updatedAt:new Date().toISOString()}
+  const date=dateKey(currentDays.value[selectedDay.value].date)
+  if (session.value && (!supabase || !householdId.value)) {
+    toast.value=authError.value || 'Hesabınız ortak haneye bağlanamadı. Sunucuya kaydetmek için hane üyeliğinizi kontrol edin.'
+    setTimeout(()=>toast.value='',5000)
+    return
+  }
+  planSaving.value=true
+  try {
+    if (session.value) {
+      const result=await saveRemotePlan(date,saved,prior)
+      if (!result) return
+      saved.planId=result.id
+    }
   if (!weeks.value[weekKey.value]) weeks.value[weekKey.value]={}
   weeks.value[weekKey.value][selectedDay.value]={byOwner:{...plansForDay(dayEntry),[ownerKey.value]:{...saved,ownerKey:ownerKey.value}}}
-  if (session.value && supabase && householdId.value) {
-    const date=dateKey(currentDays.value[selectedDay.value].date)
-    void saveRemotePlan(date,saved,prior)
-  }
   history.value.unshift({day:dateLabel.value,action:changed?'Plan güncellendi':'Plan oluşturuldu',details:`${statusNames[saved.status]}${saved.time?' · '+saved.time:''}`,when:new Date().toLocaleString('tr-TR')})
   notify(changed ? 'Planınız güncellendi.' : 'Planınız kaydedildi.')
   view.value='home'
+  } catch(error) {
+    toast.value='Sunucuya kaydedilemedi: '+explainError(error)
+    setTimeout(()=>toast.value='',6000)
+  } finally {
+    planSaving.value=false
+  }
 }
 function shiftWeek(n) { weekStart.value=new Date(weekStart.value); weekStart.value.setDate(weekStart.value.getDate()+n*7); view.value='home' }
 function setTab(tab) { activeTab.value=tab; view.value=tab==='plan'?'home':tab;if(tab==='history'&&session.value)void loadRemoteHistory() }
@@ -113,9 +130,9 @@ async function saveRemotePlan(date,plan,prior) {
     ? supabase.from('daily_plans').update(payload).eq('id',prior.planId).select('id').single()
     : supabase.from('daily_plans').insert({...payload,created_by:session.value.id}).select('id').single()
   const {data,error}=await query
-  if(error){toast.value='Sunucuya kaydedilemedi: '+error.message;setTimeout(()=>toast.value='',5000);return}
-  const stored=weeks.value[weekKey.value]?.[selectedDay.value]?.byOwner?.[ownerKey.value];if(stored)stored.planId=data.id
-  try{await callPushFunction({type:prior?'plan_updated':'plan_created',planId:data.id})}catch(err){console.error(err);toast.value='Plan kaydedildi; push bildirimi gönderilemedi.';setTimeout(()=>toast.value='',4000)}
+  if(error)throw error
+  try{await callPushFunction({type:prior?'plan_updated':'plan_created',planId:data.id})}catch(err){console.error('Push bildirimi gönderilemedi',err)}
+  return data
 }
 async function togglePush() {
   if(!pushConfigured||!session.value){pushState.value='Supabase veya VAPID public key yapılandırılmamış.';return}
@@ -162,7 +179,7 @@ watch(weekKey,()=>{if(session.value)void loadRemotePlans()})
       <button class="add-plan" @click="openDay(new Date().getDay()===0?6:new Date().getDay()-1)">＋ Günlük plan ekle</button>
     </template>
 
-    <template v-else-if="view==='edit'"><section class="edit-form"><button class="date-select" @click="selectedDay=(selectedDay+1)%7"><span class="calendar-icon">▦</span><strong>{{ dateLabel }}</strong><span class="chevron">⌄</span></button><label class="section-title">Durumunuz</label><div class="choice-grid status-grid"><button v-for="(label,key) in statusNames" :key="key" class="choice" :class="[key,{selected:form.status===key}]" @click="form.status=key"><span class="choice-icon">{{ key==='home'?'⌂':key==='out'?'♨':'?' }}</span>{{ label }}<i v-if="form.status===key" class="check">✓</i></button></div><label class="section-title">Yemek Durumu</label><div class="choice-grid meal-grid"><button v-for="(label,key) in mealNames" :key="key" class="choice meal" :class="{selected:form.meal===key}" @click="form.meal=key"><span>{{ key==='home'?'♨':key==='out'?'♧':'◉' }}</span>{{ key==='home'?'Evde yiyeceğim':key==='out'?'Dışarıda yiyeceğim':'Yemek planım yok' }}<i v-if="form.meal===key" class="check">✓</i></button></div><label class="section-title" for="time">Eve Dönüş Saati</label><div class="time-input"><span>◷</span><input id="time" type="time" v-model="form.time" aria-label="Eve dönüş saati"/><span>⌄</span></div><label class="section-title note-title" for="note">▱ &nbsp;Açıklama <small>(isteğe bağlı)</small></label><textarea id="note" v-model="form.note" maxlength="300" placeholder="Planınız hakkında kısa bir not..."></textarea><button class="save-button" @click="savePlan">✓ &nbsp; Kaydet</button><div class="summary-card"><div><span>▥</span> &nbsp;Bu Haftanın Özeti <span class="chevron">›</span></div><p>Planlanan Gün: <b>{{ plannedCount }} / 7</b><span>● {{ currentDays.filter(d=>d.plan.status==='unsure').length }} Belli Değil</span></p></div></section></template>
+    <template v-else-if="view==='edit'"><section class="edit-form"><button class="date-select" @click="selectedDay=(selectedDay+1)%7"><span class="calendar-icon">▦</span><strong>{{ dateLabel }}</strong><span class="chevron">⌄</span></button><label class="section-title">Durumunuz</label><div class="choice-grid status-grid"><button v-for="(label,key) in statusNames" :key="key" class="choice" :class="[key,{selected:form.status===key}]" @click="form.status=key"><span class="choice-icon">{{ key==='home'?'⌂':key==='out'?'♨':'?' }}</span>{{ label }}<i v-if="form.status===key" class="check">✓</i></button></div><label class="section-title">Yemek Durumu</label><div class="choice-grid meal-grid"><button v-for="(label,key) in mealNames" :key="key" class="choice meal" :class="{selected:form.meal===key}" @click="form.meal=key"><span>{{ key==='home'?'♨':key==='out'?'♧':'◉' }}</span>{{ key==='home'?'Evde yiyeceğim':key==='out'?'Dışarıda yiyeceğim':'Yemek planım yok' }}<i v-if="form.meal===key" class="check">✓</i></button></div><label class="section-title" for="time">Eve Dönüş Saati</label><div class="time-input"><span>◷</span><input id="time" type="time" v-model="form.time" aria-label="Eve dönüş saati"/><span>⌄</span></div><label class="section-title note-title" for="note">▱ &nbsp;Açıklama <small>(isteğe bağlı)</small></label><textarea id="note" v-model="form.note" maxlength="300" placeholder="Planınız hakkında kısa bir not..."></textarea><button class="save-button" :disabled="planSaving" @click="savePlan">{{ planSaving?'Kaydediliyor…':'✓　Kaydet' }}</button><div class="summary-card"><div><span>▥</span> &nbsp;Bu Haftanın Özeti <span class="chevron">›</span></div><p>Planlanan Gün: <b>{{ plannedCount }} / 7</b><span>● {{ currentDays.filter(d=>d.plan.status==='unsure').length }} Belli Değil</span></p></div></section></template>
 
     <template v-else-if="view==='notifications'"><section class="content-page"><div v-if="!notifications.length" class="empty-state">Henüz bildiriminiz yok.</div><article v-for="(n,i) in notifications" :key="i" class="feed-card"><span class="feed-icon">♟</span><div><b>{{ n.message }}</b><small>{{ n.when }}</small></div></article></section></template>
     <template v-else-if="view==='history'"><section class="content-page"><div v-if="!history.length" class="empty-state">Henüz geçmiş kaydı yok.</div><article v-for="(h,i) in history" :key="i" class="feed-card"><span class="feed-icon">◷</span><div><b>{{ h.action }} · {{ h.day }}</b><small>{{ h.details }}<br>{{ h.when }}</small></div></article></section></template>
