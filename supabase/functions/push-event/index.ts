@@ -45,19 +45,16 @@ Deno.serve(async (req) => {
       if (error) throw error
       return json({ ok: true })
     }
-    if (!['plan_created', 'plan_updated', 'plan_approved'].includes(body.type) || typeof body.planId !== 'string') return json({ error: 'Unsupported event' }, 400)
+    if (!['plan_created', 'plan_updated'].includes(body.type) || typeof body.planId !== 'string') return json({ error: 'Unsupported event' }, 400)
 
-    const { data: plan, error: planError } = await userClient.from('daily_plans').select('id,household_id,plan_date,status,meal,return_time,note,created_by,updated_by,approval_status,approved_by').eq('id', body.planId).single()
+    const { data: plan, error: planError } = await userClient.from('daily_plans').select('id,household_id,plan_date,status,meal,return_time,note,created_by,updated_by').eq('id', body.planId).single()
     if (planError || !plan) return json({ error: 'Plan not found or access denied' }, 404)
-    const actorId = body.type === 'plan_approved' ? plan.approved_by : plan.updated_by
-    if (actorId !== user.id) return json({ error: 'Event actor does not match the authenticated user' }, 403)
+    if (plan.updated_by !== user.id) return json({ error: 'Event actor does not match the authenticated user' }, 403)
+    if (body.type === 'plan_created' && plan.created_by !== user.id) return json({ error: 'Only the plan creator may submit a creation event' }, 403)
     const { data: actor } = await userClient.from('household_members').select('display_name').eq('household_id', plan.household_id).eq('user_id', user.id).single()
-    const expectedActor = body.type === 'plan_approved' ? 'Fatoş' : 'Barış'
-    if (actor?.display_name !== expectedActor) return json({ error: `Only ${expectedActor} may submit this event` }, 403)
-    if (body.type === 'plan_approved' && plan.approval_status !== 'approved') return json({ error: 'Plan is not approved' }, 409)
+    if (!actor) return json({ error: 'Plan editor is not a member of this household' }, 403)
 
-    const recipientName = body.type === 'plan_approved' ? 'Barış' : 'Fatoş'
-    const { data: recipients, error: memberError } = await admin.from('household_members').select('user_id').eq('household_id', plan.household_id).eq('display_name', recipientName)
+    const { data: recipients, error: memberError } = await admin.from('household_members').select('user_id').eq('household_id', plan.household_id).neq('user_id', user.id)
     if (memberError) throw memberError
     const recipientIds = (recipients || []).map((item: { user_id: string }) => item.user_id)
     if (!recipientIds.length) return json({ ok: true, sent: 0, reason: 'Recipient is not linked to this household yet' })
@@ -68,8 +65,8 @@ Deno.serve(async (req) => {
     webpush.setVapidDetails(subject, publicKey, privateKey)
     const date = new Date(`${plan.plan_date}T12:00:00`).toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' })
     const status = ({ home: 'Evdeyim', out: 'Dışarıdayım', unsure: 'Belli Değil' } as Record<string, string>)[plan.status] || plan.status
-    const title = body.type === 'plan_approved' ? 'Planınız onaylandı' : body.type === 'plan_updated' ? 'Plan değiştirildi' : 'Yeni günlük plan'
-    const bodyText = body.type === 'plan_approved' ? `Fatoş, ${date} planını onayladı.` : `${date}: ${status}${plan.return_time ? ` · Eve dönüş ${String(plan.return_time).slice(0, 5)}` : ''}${plan.note ? ` · ${plan.note}` : ''}`
+    const title = body.type === 'plan_updated' ? `${actor.display_name} planı güncelledi` : `${actor.display_name} yeni bir plan ekledi`
+    const bodyText = `${date}: ${status}${plan.return_time ? ` · Eve dönüş ${String(plan.return_time).slice(0, 5)}` : ''}${plan.note ? ` · ${plan.note}` : ''}`
     const payload = JSON.stringify({ title, body: bodyText, url: '/', tag: `plan-${plan.id}` })
     const results = await Promise.allSettled(subscriptions.map(async (item: { endpoint: string; subscription: webpush.PushSubscription }) => {
       try { await webpush.sendNotification(item.subscription, payload) }
