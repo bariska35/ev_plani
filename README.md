@@ -60,7 +60,7 @@ Windows PowerShell'de gerekirse `npx` yerine `npx.cmd` kullanın. CLI girişinde
 - **iPhone/iPad:** iOS/iPadOS 16.4 veya üstü, Safari ile HTTPS alan adını açın → Paylaş → Ana Ekrana Ekle. Oluşan Ev Planı simgesini açıp giriş yapın → Profil → Bildirimleri Aç. iOS Web Push iznini ana ekrana eklenmiş web uygulamasından istemeyi gerektirir.
 - **Android:** güncel Chrome ile HTTPS adresini açın → menüden Uygulamayı yükle / Ana ekrana ekle. PWA'yı açıp giriş yapın → Profil → Bildirimleri Aç.
 - Her iki cihazda da kullanıcı hesabına giriş yapılmalı ve Barış/Fatoş hane üyeliği kurulmuş olmalı. Bildirim abonelikleri kullanıcı kimliğiyle saklanır; çıkışta o cihazın aboneliği silinir.
-- Günlük plan verisi `daily_plans` tablosunda ortak tutulur. Barış ve Fatoş her günü oluşturabilir ve düzenleyebilir; kaydetmek için onay gerekmez. Realtime değişiklikleri diğer açık oturuma iletir. Push altyapısı etkin olduğunda yeni plan ve değişiklik bildirimi planı düzenleyen kişinin diğer hane üyesine gönderilir. Değişiklik geçmişi `plan_history` tablosunda tutulur.
+- Günlük plan verisi `daily_plans` tablosunda ortak tutulur. Barış ve Fatoş aynı güne kendilerine ait ayrı plan girebilir; çizelgede iki kişinin de evde/dışarıda durumu ayrı satırda görünür. Her kullanıcı yalnızca kendi planını düzenler ve onay gerekmez. Realtime değişiklikleri diğer açık oturuma iletir. Push altyapısı etkin olduğunda yeni plan ve değişiklik bildirimi planı düzenleyen kişinin diğer hane üyesine gönderilir. Değişiklik geçmişi `plan_history` tablosunda tutulur.
 
 ## Bu Supabase projesine dağıtım
 

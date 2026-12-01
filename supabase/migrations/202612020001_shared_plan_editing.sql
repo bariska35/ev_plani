@@ -5,6 +5,9 @@ drop trigger if exists daily_plan_history on public.daily_plans;
 
 alter table public.daily_plans drop column if exists approval_status;
 alter table public.daily_plans drop column if exists approved_by;
+alter table public.daily_plans drop constraint if exists daily_plans_household_id_plan_date_key;
+create unique index if not exists daily_plans_household_date_owner_key
+  on public.daily_plans(household_id, plan_date, created_by);
 
 create or replace function public.enforce_plan_update()
 returns trigger language plpgsql security definer set search_path = public
@@ -23,6 +26,9 @@ begin
 
   if new.household_id <> old.household_id or new.plan_date <> old.plan_date or new.created_by <> old.created_by then
     raise exception 'Plan identity fields are immutable';
+  end if;
+  if new.created_by <> auth.uid() then
+    raise exception 'Users can only edit their own daily plans';
   end if;
   if new.updated_by <> auth.uid() then
     raise exception 'updated_by must match the authenticated user';
